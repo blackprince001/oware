@@ -98,18 +98,16 @@ def test_out_of_turn_and_illegal_moves_change_nothing(client):
 
 
 def test_an_empty_pit_cannot_be_played(client):
-  with friends(client) as (_, ana, ben, shot):
+  with friends(client) as (_, ana, ben, _shot):
+    # Neither move puts a seed back in Ana's first pit.
     ana.send_json({"type": "move", "pit": 0})
-    ana.receive_json()
-    shot = ben.receive_json()
-    move(ben, shot)
-    shot = ana.receive_json()
     ben.receive_json()
-    empty = [pit for pit in range(6) if pit not in shot["state"]["legal_moves"]]
-    assert empty
-    ana.send_json({"type": "move", "pit": empty[0]})
-    move(ana, shot)
-    assert ana.receive_json()["state"]["ply"] == 3
+    ben.send_json({"type": "move", "pit": 0})
+    ana.receive_json(), ana.receive_json()
+    ana.send_json({"type": "move", "pit": 0})
+    ana.send_json({"type": "move", "pit": 1})
+    shot = ana.receive_json()
+    assert (shot["state"]["ply"], shot["state"]["last_move"]["pit"]) == (3, 1)
 
 
 def test_a_third_person_watches_and_cannot_play(client):
