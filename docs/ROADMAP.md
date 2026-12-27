@@ -85,6 +85,6 @@ Eight rough weeks. Treat as a sequencing guide, not a schedule — slip the date
 
 **Done when**: a stranger can land on the site, pick an opponent, and finish a game without confusion.
 
-## nice to have
+## Added since
 
-- Spectator mode / live broadcast.
+- Playing a friend through a link, and watching live games.

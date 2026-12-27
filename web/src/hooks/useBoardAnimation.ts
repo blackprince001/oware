@@ -81,7 +81,9 @@ export function useBoardAnimation(
     const incoming = source ? source.drainStates() : [latest];
     let started = false;
     for (const s of incoming) {
-      if (current.current === null || current.current.game_id !== s.game_id) {
+      const lastQueued = queue.current[queue.current.length - 1] ?? current.current;
+      // A new game, or moves missed while reconnecting. There's nothing to animate from.
+      if (lastQueued === null || lastQueued.game_id !== s.game_id || s.ply > lastQueued.ply + 1) {
         cancelled.current = true;
         queue.current = [];
         running.current = false;
@@ -92,7 +94,6 @@ export function useBoardAnimation(
         setAnimating(false);
         continue;
       }
-      const lastQueued = queue.current[queue.current.length - 1] ?? current.current;
       if (s.ply <= lastQueued.ply) continue;
       queue.current.push(s);
       started = true;

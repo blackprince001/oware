@@ -1,6 +1,6 @@
 export type Side = "south" | "north";
 
-export type EndReason = "majority" | "must_feed" | "no_progress" | "resign" | "disconnect";
+export type EndReason = "majority" | "must_feed" | "no_progress" | "resign" | "disconnect" | "claimed";
 
 export interface Stores {
   south: number;
@@ -89,6 +89,29 @@ export type ServerMessage =
   | GameAnalysis
   | ErrorMsg
   | { type: "pong"; t: number };
+
+/** A game more than one browser can see. */
+export interface RoomState {
+  type: "room";
+  code: string;
+  kind: "friend" | "human" | "match";
+  public: boolean;
+  agents: Record<Side, string | null>;
+  /** Your seat, or null when you're watching. */
+  you: Side | null;
+  /** Null until both seats are taken. */
+  state: GameState | null;
+  here: Record<Side, boolean>;
+  watchers: number;
+  winner: Side | "draw" | null;
+  reason: EndReason | null;
+  claim_ms: number | null;
+  rematch: Side[];
+}
+
+export interface RoomGone {
+  type: "gone";
+}
 
 export interface AgentEntry {
   id: string;

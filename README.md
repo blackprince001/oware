@@ -1,6 +1,6 @@
 # Oware
 
-Play Oware (Abapa ruleset) against a ladder of AI agents — from a random baseline up to an AlphaZero-lite agent trained via MCTS self-play.
+Play Oware (Abapa ruleset) against a ladder of AI agents — from a random baseline up to an AlphaZero-lite agent trained via MCTS self-play. You can also send a friend a link and play each other, or watch games as they happen.
 
 ## Quick start
 

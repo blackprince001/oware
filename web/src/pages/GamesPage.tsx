@@ -6,7 +6,7 @@ import { Select } from "../components/Select";
 import { Notice, Shell } from "../components/Shell";
 import { useHashRoute } from "../hooks/useHashRoute";
 import { fetchGames, type GameListEntry, type Kind, type Scope } from "../lib/games";
-import { agentName, plural, reasonLabel, resultLabel, timeAgo } from "../lib/labels";
+import { agentName, playerNames, plural, reasonLabel, resultLabel, timeAgo } from "../lib/labels";
 
 interface Props {
   scope: Scope;
@@ -79,7 +79,7 @@ export function GamesPage({ scope, kind }: Props) {
         <ScopeToggle scope={scope} onChange={(s) => navigate(`/games?scope=${s}&kind=${kind}`)} />
         <KindToggle
           kind={kind}
-          kinds={["all", "human", "match"]}
+          kinds={["all", "human", "friend", "match"]}
           onChange={(k) => navigate(`/games?scope=${scope}&kind=${k}`)}
         />
         <span className="text-muted sm:ml-auto">
@@ -150,6 +150,7 @@ export function GamesPage({ scope, kind }: Props) {
 }
 
 function GameCard({ game, href }: { game: GameListEntry; href: string }) {
+  const names = playerNames(game);
   return (
     <a
       href={href}
@@ -159,9 +160,7 @@ function GameCard({ game, href }: { game: GameListEntry; href: string }) {
         <div className="min-w-0">
           <div className="truncate text-lg font-semibold">{resultLabel(game)}</div>
           <div className="truncate text-muted">
-            {game.opponent_agent_id !== null
-              ? `${agentName(game.agent_id)} vs ${agentName(game.opponent_agent_id)}`
-              : `vs ${agentName(game.agent_id)}`}
+            {names.south === "You" ? `vs ${names.north}` : `${names.south} vs ${names.north}`}
           </div>
         </div>
         <span className="shrink-0 font-display text-2xl font-medium tabular-nums">

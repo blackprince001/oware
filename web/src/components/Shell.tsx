@@ -7,6 +7,7 @@ import { Footer } from "./Footer";
 
 const PAGES = [
   { id: "play", label: "Play", href: "#/" },
+  { id: "live", label: "Live", href: "#/live" },
   { id: "match", label: "AI vs AI", href: "#/match" },
   { id: "games", label: "History", href: "#/games" },
   { id: "stats", label: "Stats", href: "#/stats?scope=all" },
@@ -44,7 +45,7 @@ export function Shell({ page, title, children }: Props) {
               key={p.id}
               href={p.href}
               aria-current={p.id === page ? "page" : undefined}
-              className={`flex min-h-11 items-center rounded-2xl px-2 font-semibold transition-colors sm:px-3.5 ${
+              className={`flex min-h-11 items-center rounded-2xl px-1 text-sm font-semibold transition-colors min-[360px]:px-1.5 min-[360px]:text-[15px] sm:px-3.5 sm:text-base ${
                 p.id === page ? "text-ink" : "text-muted hover:text-ink"
               }`}
             >

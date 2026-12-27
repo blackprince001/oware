@@ -8,6 +8,7 @@ const AGENT_NAMES: Record<string, string> = {
   dqn: "DQN",
   ppo: "PPO",
   az: "AlphaZero",
+  friend: "Friend",
 };
 
 export function agentName(id: string): string {
@@ -20,6 +21,7 @@ const REASONS: Record<EndReason, string> = {
   no_progress: "100 plies, no capture",
   resign: "Resigned",
   disconnect: "Left the game",
+  claimed: "Win claimed",
 };
 
 export function reasonLabel(reason: string): string {
@@ -43,16 +45,22 @@ export function timeAgo(ms: number | null): string {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-export function resultLabel(game: {
-  winner: "south" | "north" | "draw" | null;
-  reason: string;
+interface Played {
   agent_id: string;
   opponent_agent_id: string | null;
-}): string {
+  viewer?: "south" | "north" | null;
+}
+
+export function playerNames({ agent_id, opponent_agent_id, viewer }: Played): { south: string; north: string } {
+  if (opponent_agent_id !== null) return { south: agentName(agent_id), north: agentName(opponent_agent_id) };
+  if (agent_id === "friend" && !viewer) return { south: "Player 1", north: "Player 2" };
+  return { south: "You", north: agentName(agent_id) };
+}
+
+export function resultLabel(game: Played & { winner: "south" | "north" | "draw" | null; reason: string }): string {
   if (game.winner === null) return reasonLabel(game.reason);
   if (game.winner === "draw") return "Draw";
-  if (game.opponent_agent_id !== null) {
-    return `${agentName(game.winner === "south" ? game.agent_id : game.opponent_agent_id)} won`;
-  }
-  return game.winner === "south" ? "You won" : "You lost";
+  const names = playerNames(game);
+  if (names.south === "You") return game.winner === "south" ? "You won" : "You lost";
+  return `${names[game.winner]} won`;
 }

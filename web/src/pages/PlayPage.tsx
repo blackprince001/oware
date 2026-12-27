@@ -5,6 +5,7 @@ import { Board } from "../components/Board";
 import { BoardView } from "../components/BoardView";
 import { Button } from "../components/Button";
 import { MoveHistory } from "../components/MoveHistory";
+import { PlayFriend } from "../components/PlayFriend";
 import { Shell } from "../components/Shell";
 import { Table } from "../components/Table";
 import { Tutorial } from "../components/Tutorial";
@@ -93,6 +94,7 @@ export function PlayPage() {
         {state && result && (
           <Button onClick={() => navigate(`/games/${state.game_id}?scope=all`)}>Watch replay</Button>
         )}
+        {!playing && <PlayFriend />}
         <Button look="quiet" onClick={() => setShowTutorial(true)} className="sm:ml-auto">
           How to play
         </Button>

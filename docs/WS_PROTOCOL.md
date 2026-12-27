@@ -100,7 +100,7 @@ Sent right before the resulting `state`, carrying any introspection the agent wa
   "type": "game_over",
   "game_id": "g_abc123",
   "winner": "south",       // "south" | "north" | "draw"
-  "reason": "majority",    // "majority" | "must_feed" | "no_progress" | "resign"
+  "reason": "majority",    // "majority" | "must_feed" | "no_progress" | "resign" | "disconnect"
   "final_stores": { "south": 28, "north": 20 }
 }
 ```
@@ -122,3 +122,55 @@ Non-fatal; the connection stays open.
 5. Client may immediately send a new `new_game` over the same socket.
 
 Heartbeat: server sends a `ping` every 20 s; if no pong within 10 s, it drops the socket and the session.
+
+## Rooms
+
+`/room/{code}` carries games between two people, and lets anyone watch any game. Codes come from `POST /rooms` for a friend game, or from `GET /rooms` for a public one.
+
+### Client → server
+
+```json
+{ "type": "join", "key": "3f9a…", "watch": false }
+```
+
+Must come first. `key` is a secret the browser makes up once, 16 to 64 characters, and holds your seat. With `watch: true` you never take a free seat, though you still get your own back.
+
+| Message | Who | What it does |
+|---|---|---|
+| `{ "type": "move", "pit": 3 }` | player | Plays a pit, 0–5 from their own side |
+| `{ "type": "resign" }` | player | Gives the other player the win |
+| `{ "type": "claim" }` | player | Takes the win, once `claim_ms` reaches 0 |
+| `{ "type": "rematch" }` | player | Starts a new game when both have asked, with sides swapped |
+| `{ "type": "public", "public": true }` | player | Lists the game under `GET /rooms` |
+
+A message that isn't allowed right now, such as a move out of turn or anything from a watcher, is ignored. A malformed one gets an `error` with code `bad_payload`.
+
+### Server → client
+
+`room` goes to everyone in the room after every change:
+
+```json
+{
+  "type": "room",
+  "code": "KVZoq4Xbu_c",
+  "kind": "friend",
+  "public": false,
+  "agents": { "south": null, "north": null },
+  "you": "south",
+  "state": { ... see `state` ... },
+  "here": { "south": true, "north": true },
+  "watchers": 1,
+  "winner": null,
+  "reason": null,
+  "claim_ms": null,
+  "rematch": []
+}
+```
+
+- `kind`: `"friend"` for two people, `"human"` for a person against an agent, `"match"` for two agents.
+- `you`: your seat, or `null` when watching.
+- `state`: `null` until both seats are taken.
+- `reason`: as in `game_over`, or `"claimed"`.
+- `claim_ms`: how long until you may claim the win, or `null` when the other player is keeping up.
+
+`{ "type": "gone" }` means the room doesn't exist or has closed. The socket closes after it.

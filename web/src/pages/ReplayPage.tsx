@@ -8,7 +8,7 @@ import { Table } from "../components/Table";
 import { useReplay } from "../hooks/useReplay";
 import { useReplayAnimation } from "../hooks/useReplayAnimation";
 import { fetchGame, type GameDetail, type GameMove, type Scope } from "../lib/games";
-import { agentName, reasonLabel, resultLabel } from "../lib/labels";
+import { playerNames, reasonLabel, resultLabel } from "../lib/labels";
 import { humanPit } from "../lib/pit";
 
 interface Props {
@@ -82,9 +82,7 @@ export function ReplayPage({ gameId, scope }: Props) {
     );
   }
 
-  const isMatch = game.opponent_agent_id !== null;
-  const south = isMatch ? agentName(game.agent_id) : "You";
-  const north = agentName(game.opponent_agent_id ?? game.agent_id);
+  const { south, north } = playerNames(game);
 
   const current: GameMove | undefined = game.moves[replay.ply - 1];
   // At ply N the hint is what AlphaZero would do for move N+1.

@@ -40,16 +40,29 @@ Every agent — heuristic, search, or neural — implements this. The server doe
 
 ### 4. Server (`src/oware/server/`)
 
-FastAPI app with a single WebSocket endpoint and a tiny REST surface for listing agents.
+FastAPI app with one WebSocket for playing agents, one for shared games, and a small REST surface.
 
 - **REST**
   - `GET /agents` → `[{id, name, family, est_elo, description}]`
+  - `POST /rooms` opens a game for two people and returns `{code}`
+  - `GET /rooms` lists the public games under way
   - `GET /healthz`
 - **WebSocket** `/play`
   - Client → server messages: `new_game`, `move`, `resign`, `ping`.
   - Server → client messages: `game_started`, `state`, `agent_thinking`, `agent_move`, `game_over`, `error`.
 
+- **WebSocket** `/room/{code}`
+  - Client → server messages: `join`, `move`, `resign`, `claim`, `rematch`, `public`.
+  - Server → client messages: `room`, `gone`, `error`.
+
 See [WS_PROTOCOL.md](WS_PROTOCOL.md) for payload schemas.
+
+**Rooms** (`rooms.py`, `friends.py`): a room is a game more than one browser can see. After every change the server sends everyone in it a full snapshot, so a client that reconnects needs nothing else.
+
+- *Friend rooms* have two seats. The first two browsers to join get them, and everyone after that watches. A seat belongs to a random key the browser keeps, not to the socket or the cookie, so a refresh doesn't lose it.
+- *Agent rooms* mirror whatever a `/play` connection is doing, so games against agents and between agents can be watched. They close with the connection.
+- If a player is gone for 60 seconds, or doesn't move for 5 minutes, the other may claim the win.
+- Rooms live in memory, up to 500 friend rooms at a time. An empty one is kept for an hour. A server restart ends the games in progress.
 
 **Sessions & multi-game support**: live game state lives in an in-memory dict keyed by a server-issued `game_id`. The dict is process-wide — one server happily holds thousands of concurrent games (each is ~1 KB). Each WebSocket connection tracks the set of `game_id`s it owns and the server rejects messages for `game_id`s it doesn't own. An LRU cap (default 10k completed games in memory; active games are never evicted) bounds memory; if the cap is hit with all-active, new games are refused with a 503.
 
@@ -62,7 +75,8 @@ React + Vite + TypeScript + Tailwind. Single page:
 - Agent picker (cards with name, family, estimated strength).
 - Board component — 12 pits laid out in two rows + two stores. Click own pit to play; illegal pits are disabled.
 - Move history strip, capture counters, "agent is thinking…" indicator.
-- WebSocket client wraps the protocol in a `useGame()` hook.
+- WebSocket client wraps the protocol in a `useGame()` hook, and `useRoom()` for shared games.
+- The person looking always gets the bottom row. When they hold the north seat, the client turns the board as data arrives (`lib/turn.ts`), so no component needs to know.
 
 State management: `useReducer` for the local game state + a small Zustand store for the WS connection. No need for Redux on a single-page game.
 

@@ -1,9 +1,10 @@
 import { apiUrl } from "./api";
+import { otherSide, turnPits, turnSides, turnWinner } from "./turn";
 
 export interface GameListEntry {
   game_id: string;
   agent_id: string;
-  opponent_kind: "human" | "agent";
+  opponent_kind: "human" | "agent" | "friend";
   opponent_agent_id: string | null;
   winner: "south" | "north" | "draw" | null;
   reason: string;
@@ -12,6 +13,8 @@ export interface GameListEntry {
   created_at: number;
   ended_at: number | null;
   final_pits: number[];
+  /** Your side in a game between two people, if you were one of them. */
+  viewer: "south" | "north" | null;
 }
 
 export interface GameMove {
@@ -30,7 +33,7 @@ export interface GameMove {
 export interface GameDetail {
   game_id: string;
   agent_id: string;
-  opponent_kind: "human" | "agent";
+  opponent_kind: "human" | "agent" | "friend";
   opponent_agent_id: string | null;
   winner: "south" | "north" | "draw" | null;
   reason: string;
@@ -41,6 +44,7 @@ export interface GameDetail {
   human_plays: "south" | "north" | null;
   initial_state: { pits: number[]; stores: [number, number]; to_move: number; ply: number };
   moves: GameMove[];
+  viewer: "south" | "north" | null;
 }
 
 export interface Frame {
@@ -81,7 +85,7 @@ export function buildFrames(game: GameDetail): Frame[] {
 }
 
 export type Scope = "mine" | "all";
-export type Kind = "human" | "match" | "all";
+export type Kind = "human" | "friend" | "match" | "all";
 
 export interface GamesResponse {
   total: number;
@@ -93,7 +97,8 @@ export interface GamesResponse {
 export async function fetchGames(scope: Scope = "mine", kind: Kind = "all", page = 1): Promise<GamesResponse> {
   const r = await fetch(apiUrl(`/games?scope=${scope}&kind=${kind}&page=${page}&page_size=24`), { credentials: "include" });
   if (!r.ok) return { total: 0, page, page_size: 24, items: [] };
-  return r.json();
+  const res: GamesResponse = await r.json();
+  return { ...res, items: res.items.map(entryFromMySide) };
 }
 
 export async function fetchGame(
@@ -102,7 +107,36 @@ export async function fetchGame(
 ): Promise<GameDetail | null> {
   const r = await fetch(apiUrl(`/games/${id}?scope=${scope}`), { credentials: "include" });
   if (!r.ok) return null;
-  return r.json();
+  return detailFromMySide(await r.json());
+}
+
+// Everything that shows a finished game takes south to be you.
+function entryFromMySide(game: GameListEntry): GameListEntry {
+  if (game.viewer !== "north") return game;
+  return {
+    ...game,
+    winner: turnWinner(game.winner),
+    final_stores: turnSides(game.final_stores),
+    final_pits: turnPits(game.final_pits),
+  };
+}
+
+function detailFromMySide(game: GameDetail): GameDetail {
+  if (game.viewer !== "north") return game;
+  const { pits, stores, to_move, ply } = game.initial_state;
+  return {
+    ...game,
+    winner: turnWinner(game.winner),
+    final_stores: turnSides(game.final_stores),
+    initial_state: { pits: turnPits(pits), stores: [stores[1], stores[0]], to_move: 1 - to_move, ply },
+    moves: game.moves.map((m) => ({
+      ...m,
+      side: otherSide(m.side),
+      pits_after: turnPits(m.pits_after),
+      store_south_after: m.store_north_after,
+      store_north_after: m.store_south_after,
+    })),
+  };
 }
 
 export interface StatsByAgent {

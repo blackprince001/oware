@@ -6,7 +6,7 @@ const SCOPES = [
   { value: "all", label: "Everyone" },
 ] as const;
 
-const KIND_LABELS: Record<Kind, string> = { all: "All", human: "You vs AI", match: "AI vs AI" };
+const KIND_LABELS: Record<Kind, string> = { all: "All", human: "You vs AI", friend: "Friends", match: "AI vs AI" };
 
 export function ScopeToggle({ scope, onChange }: { scope: Scope; onChange: (s: Scope) => void }) {
   return <Segmented<Scope> label="Whose games" options={SCOPES} value={scope} onChange={onChange} />;

@@ -12,7 +12,7 @@ A web-based Oware (Awalé) platform where humans play against a ladder of AI age
 
 ## Non-goals (for v1)
 
-- Mobile-native apps, accounts/auth, persistent match history, multiplayer human-vs-human matchmaking, monetization. The web UI is single-player vs. AI.
+- Mobile-native apps, accounts/auth, matching strangers with each other, chat, human rankings, monetization. Two people can play by sharing a link, and anyone can watch, but there is no lobby.
 - Distributed/multi-GPU training. Single-GPU (or CPU for DQN/MCTS-lite) is enough for a research-grade result on a board this small.
 - Beating top published Oware engines. We aim for "clearly stronger than depth-6 Minimax," not state-of-the-art.
 

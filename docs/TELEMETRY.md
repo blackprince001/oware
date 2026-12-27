@@ -25,14 +25,16 @@ CREATE TABLE games (
     ended_at           INTEGER,                  -- null while in progress
     agent_id           TEXT NOT NULL,            -- "minimax-d4" | "dqn-step-500k" | ...
     agent_checkpoint   TEXT,                     -- artifact path or null for non-NN
-    opponent_kind      TEXT NOT NULL,            -- "human" | "agent" (for eval matches)
+    opponent_kind      TEXT NOT NULL,            -- "human" | "agent" (for eval matches) | "friend"
     opponent_agent_id  TEXT,                     -- set when opponent_kind = 'agent'
     human_plays        TEXT,                     -- "south" | "north" | null for agent-vs-agent
     client_id_hash     TEXT,                     -- sha256(session_cookie+salt), 16 chars, or null
+    opponent_id_hash   TEXT,                     -- the same for north, when two people play
+    listed             INTEGER,                  -- 1 if the game may show in everyone's history
     seed               INTEGER,                  -- agent rng seed, for replay
     initial_state_json TEXT NOT NULL,            -- so we can replay even if rules change
     winner             TEXT,                     -- "south" | "north" | "draw" | null while ongoing
-    end_reason         TEXT,                     -- "majority" | "must_feed" | "no_progress" | "resign" | "disconnect"
+    end_reason         TEXT,                     -- "majority" | "must_feed" | "no_progress" | "resign" | "disconnect" | "claimed"
     final_store_south  INTEGER,
     final_store_north  INTEGER,
     total_plies        INTEGER,
@@ -78,6 +80,8 @@ CREATE TABLE elo_ratings (
     PRIMARY KEY (run_id, agent_id)
 );
 ```
+
+Games between two people have `agent_id` and `opponent_kind` both set to `"friend"`, with south in `client_id_hash` and north in `opponent_id_hash`. They are left out of the stats and ratings, which are about agents. Unless a player made the game public, it only shows in those two players' own history, though anyone with the replay link can open it.
 
 `schema_version` on `games` lets us version-gate future migrations without touching past rows.
 
