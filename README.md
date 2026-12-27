@@ -69,3 +69,11 @@ See [`docs/`](docs/) for full design documents:
 - [`RL_APPROACHES.md`](docs/RL_APPROACHES.md) — DQN, PPO, AlphaZero design
 - [`WS_PROTOCOL.md`](docs/WS_PROTOCOL.md) — WebSocket message schemas
 - [`ROADMAP.md`](docs/ROADMAP.md) — milestones
+
+## Licence
+
+You may use and change this, at work too. You may not offer other people a product that competes with it, even a free one. [LICENSE](LICENSE) has the full terms (PolyForm Perimeter 1.0.1).
+
+If you pass on a copy, changed or not, keep the licence and its Required Notice line. If you're using it, or want to do something the licence doesn't allow, [open an issue](https://github.com/blackprince001/oware/issues). I'd like to know.
+
+The trained models are covered too.
