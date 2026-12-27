@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import logging
 import os
 import secrets
@@ -18,12 +17,11 @@ from oware.engine import (
   NORTH,
   SOUTH,
   IllegalMoveError,
-  State,
   initial_state,
-  legal_moves,
   step,
-  terminal,
 )
+from oware.server import friends
+from oware.server.identity import CLIENT_COOKIE, hash_client
 from oware.server.protocol import (
   AgentBrief,
   AgentMove,
@@ -42,13 +40,12 @@ from oware.server.protocol import (
   PongMessage,
   Stores,
 )
+from oware.server.rooms import Room, Rooms, outcome, side_name, state_message
 from oware.server.sessions import GameSession, SessionStore
-from oware.server.telemetry import Telemetry
+from oware.server.telemetry import FRIEND, Telemetry
 
 logger = logging.getLogger("oware.server")
 
-CLIENT_COOKIE = "oware_client"
-CLIENT_SALT = os.environ.get("OWARE_CLIENT_SALT", "dev-salt-not-for-prod")
 DB_PATH = Path(os.environ.get("OWARE_DB", "artifacts/telemetry.db"))
 
 # Cross-site cookies (frontend on Vercel, API on Railway) require SameSite=None
@@ -61,54 +58,36 @@ COOKIE_SECURE = os.environ.get("OWARE_COOKIE_SECURE", "1") == "1"
 _RAW_ORIGINS = os.environ.get("OWARE_ALLOWED_ORIGINS", "*")
 ALLOWED_ORIGINS = [o.strip() for o in _RAW_ORIGINS.split(",") if o.strip()]
 
-
-def _hash_client(cookie: str | None) -> str | None:
-  if cookie is None:
-    return None
-  return hashlib.sha256(f"{cookie}{CLIENT_SALT}".encode()).hexdigest()[:16]
-
-
-def _side_name(side: int) -> str:
-  return "south" if side == SOUTH else "north"
+# Which side the person asking had. Only games between two people need it.
+VIEWER = f"""CASE WHEN opponent_kind != '{FRIEND}' THEN NULL
+                  WHEN client_id_hash = ? THEN 'south'
+                  WHEN opponent_id_hash = ? THEN 'north' END"""
 
 
 def _state_message(session: GameSession) -> GameState:
-  s = session.state
   last = None
   if session.last_move_pit is not None and session.last_move_by is not None:
     last = LastMove(
-      by=_side_name(session.last_move_by),  # type: ignore[arg-type]
+      by=side_name(session.last_move_by),
       pit=session.last_move_pit,
       captured=session.last_move_captured,
     )
-  return GameState(
-    game_id=session.game_id,
-    pits=list(s.pits),
-    stores=Stores(south=s.stores[0], north=s.stores[1]),
-    to_move=_side_name(s.to_move),  # type: ignore[arg-type]
-    ply=s.ply,
-    legal_moves=legal_moves(s),
-    last_move=last,
-  )
+  return state_message(session.game_id, session.state, last)
 
 
-def _determine_winner(s: State) -> tuple[bool, str | None, str]:
-  done, winner_id = terminal(s)
-  if not done:
-    return False, None, ""
-  if winner_id == SOUTH:
-    winner = "south"
-  elif winner_id == NORTH:
-    winner = "north"
-  else:
-    winner = "draw"
-  if s.stores[0] >= 25 or s.stores[1] >= 25:
-    reason = "majority"
-  elif s.plies_since_capture >= 100:
-    reason = "no_progress"
-  else:
-    reason = "must_feed"
-  return True, winner, reason
+async def _show_watchers(session: GameSession) -> None:
+  room = session.room
+  if room.game_id != session.game_id:
+    return  # This connection has moved on to another game.
+  room.state = session.state
+  room.last_move = _state_message(session).last_move
+  await room.tell_everyone()
+
+
+async def _show_watchers_the_end(session: GameSession, winner: str, reason: str) -> None:
+  if session.room.game_id == session.game_id:
+    session.room.finish(winner, reason)
+  await _show_watchers(session)
 
 
 @asynccontextmanager
@@ -116,6 +95,7 @@ async def lifespan(app: FastAPI):
   app.state.telemetry = Telemetry(DB_PATH)
   await app.state.telemetry.start()
   app.state.sessions = SessionStore()
+  app.state.rooms = Rooms()
   elo_path = Path(os.environ.get("OWARE_ELO", "artifacts/elo.json"))
   app.state.elo: dict[str, int] = {}
   if elo_path.exists():
@@ -141,6 +121,7 @@ def create_app() -> FastAPI:
   else:
     cors_kwargs["allow_origins"] = ALLOWED_ORIGINS
   app.add_middleware(CORSMiddleware, **cors_kwargs)
+  app.include_router(friends.router)
 
   @app.get("/healthz")
   async def healthz() -> dict[str, str]:
@@ -160,7 +141,7 @@ def create_app() -> FastAPI:
         scope_params: tuple = ()
       else:
         scope_where = "client_id_hash = ?"
-        scope_params = (_hash_client(oware_client),)
+        scope_params = (hash_client(oware_client),)
     else:
       scope_where = "1=1"
       scope_params = ()
@@ -170,7 +151,7 @@ def create_app() -> FastAPI:
     elif kind == "match":
       kind_where = "opponent_kind = 'agent'"
     else:
-      kind_where = "1=1"
+      kind_where = f"opponent_kind != '{FRIEND}'"
 
     base_where = f"ended_at IS NOT NULL AND {kind_where} AND {scope_where}"
 
@@ -362,17 +343,23 @@ def create_app() -> FastAPI:
     page_size = max(1, min(100, page_size))
     offset = (page - 1) * page_size
 
+    viewer = hash_client(oware_client)
     where_parts: list[str] = ["g.ended_at IS NOT NULL"]
     params_list: list[Any] = []
     if scope == "mine":
-      if oware_client is None:
+      if viewer is None:
         return {"total": 0, "page": page, "page_size": page_size, "items": []}
-      where_parts.append("g.client_id_hash = ?")
-      params_list.append(_hash_client(oware_client))
+      where_parts.append("? IN (g.client_id_hash, g.opponent_id_hash)")
+      params_list.append(viewer)
+    else:
+      # A friend game nobody listed stays between the people who have its link.
+      where_parts.append(f"(g.opponent_kind != '{FRIEND}' OR g.listed = 1)")
     if kind == "human":
       where_parts.append("g.opponent_kind = 'human'")
     elif kind == "match":
       where_parts.append("g.opponent_kind = 'agent'")
+    elif kind == FRIEND:
+      where_parts.append(f"g.opponent_kind = '{FRIEND}'")
     where = " AND ".join(where_parts)
 
     conn = sqlite3.connect(str(DB_PATH))
@@ -387,13 +374,14 @@ def create_app() -> FastAPI:
                        g.opponent_kind, g.opponent_agent_id,
                        (SELECT m.pits_after_json FROM moves m
                           WHERE m.game_id = g.game_id ORDER BY m.ply DESC LIMIT 1)
-                          AS final_pits_json
+                          AS final_pits_json,
+                       {VIEWER}
                 FROM games g
                 WHERE {where}
                 ORDER BY g.ended_at DESC
                 LIMIT ? OFFSET ?
                 """,
-        tuple(params_list) + (page_size, offset),
+        (viewer, viewer, *params_list, page_size, offset),
       ).fetchall()
     finally:
       conn.close()
@@ -414,6 +402,7 @@ def create_app() -> FastAPI:
           "opponent_kind": r[9],
           "opponent_agent_id": r[10],
           "final_pits": _json.loads(r[11]) if r[11] else [0] * 12,
+          "viewer": r[12],
         }
         for r in rows
       ],
@@ -429,15 +418,16 @@ def create_app() -> FastAPI:
     import json as _json
     import sqlite3
 
+    viewer = hash_client(oware_client)
     if scope == "all":
       where_clause = "game_id = ?"
       params: tuple = (game_id,)
     else:
-      if oware_client is None:
+      if viewer is None:
         response.status_code = 404
         return {"error": "not_found"}
-      where_clause = "game_id = ? AND client_id_hash = ?"
-      params = (game_id, _hash_client(oware_client))
+      where_clause = "game_id = ? AND ? IN (client_id_hash, opponent_id_hash)"
+      params = (game_id, viewer)
 
     conn = sqlite3.connect(str(DB_PATH))
     try:
@@ -446,11 +436,11 @@ def create_app() -> FastAPI:
                 SELECT agent_id, winner, end_reason, total_plies,
                        final_store_south, final_store_north,
                        created_at, ended_at, human_plays, initial_state_json,
-                       opponent_kind, opponent_agent_id
+                       opponent_kind, opponent_agent_id, {VIEWER}
                 FROM games
                 WHERE {where_clause}
                 """,
-        params,
+        (viewer, viewer, *params),
       ).fetchone()
       if meta is None:
         response.status_code = 404
@@ -481,6 +471,7 @@ def create_app() -> FastAPI:
       "initial_state": _json.loads(meta[9]),
       "opponent_kind": meta[10],
       "opponent_agent_id": meta[11],
+      "viewer": meta[12],
       "moves": [
         {
           "ply": m[0],
@@ -529,12 +520,14 @@ def create_app() -> FastAPI:
     sessions: SessionStore = app.state.sessions
     telemetry: Telemetry = app.state.telemetry
     client_cookie = ws.cookies.get(CLIENT_COOKIE)
-    client_hash = _hash_client(client_cookie)
+    client_hash = hash_client(client_cookie)
+    rooms: Rooms = app.state.rooms
+    room = rooms.open_for_agents()
 
     try:
       while True:
         raw = await ws.receive_json()
-        await _dispatch(ws, raw, owner, sessions, telemetry, client_hash)
+        await _dispatch(ws, raw, owner, sessions, telemetry, client_hash, room)
     except WebSocketDisconnect:
       for sess in sessions.drop_connection(owner):
         if not sess.ended:
@@ -546,6 +539,9 @@ def create_app() -> FastAPI:
             final_stores=sess.state.stores,
             total_plies=sess.state.ply,
           )
+    finally:
+      rooms.close(room)
+      rooms.say(room.send_everyone_home())
 
   return app
 
@@ -557,6 +553,7 @@ async def _dispatch(
   sessions: SessionStore,
   telemetry: Telemetry,
   client_hash: str | None,
+  room: Room,
 ) -> None:
   msg_type = raw.get("type")
   try:
@@ -568,6 +565,7 @@ async def _dispatch(
         sessions,
         telemetry,
         client_hash,
+        room,
       )
     elif msg_type == "new_match":
       await _handle_new_match(
@@ -577,6 +575,7 @@ async def _dispatch(
         sessions,
         telemetry,
         client_hash,
+        room,
       )
     elif msg_type == "move":
       await _handle_move(ws, ClientMove.model_validate(raw), owner, sessions, telemetry)
@@ -604,6 +603,7 @@ async def _handle_new_game(
   sessions: SessionStore,
   telemetry: Telemetry,
   client_hash: str | None,
+  room: Room,
 ) -> None:
   try:
     agent: Agent = get_agent(msg.agent_id, seed=msg.seed)
@@ -623,7 +623,11 @@ async def _handle_new_game(
     state=initial_state(),
     seed=msg.seed,
     client_id_hash=client_hash,
+    room=room,
   )
+  room.kind = "human"
+  room.agents = {side_name(human_side): None, side_name(1 - human_side): agent.info.name}
+  room.start(session.game_id)
   telemetry.record_game_start(
     game_id=session.game_id,
     agent_id=agent.info.id,
@@ -653,6 +657,7 @@ async def _handle_new_match(
   sessions: SessionStore,
   telemetry: Telemetry,
   client_hash: str | None,
+  room: Room,
 ) -> None:
   try:
     south_agent: Agent = get_agent(msg.south_agent_id, seed=msg.seed)
@@ -687,7 +692,11 @@ async def _handle_new_match(
     seed=msg.seed,
     client_id_hash=client_hash,
     step_delay_ms=msg.step_delay_ms,
+    room=room,
   )
+  room.kind = "match"
+  room.agents = {"south": south_agent.info.name, "north": north_agent.info.name}
+  room.start(session.game_id)
   telemetry.record_game_start(
     game_id=session.game_id,
     agent_id=south_agent.info.id,
@@ -749,14 +758,14 @@ async def _handle_move(
   session.last_move_captured = captured
   session.moves.append({
     "ply": next_state.ply - 1,
-    "by": _side_name(session.human_side),
+    "by": side_name(session.human_side),
     "pit": msg.pit,
     "captured": captured,
   })
   telemetry.record_move(
     game_id=session.game_id,
     ply=next_state.ply - 1,
-    side=_side_name(session.human_side),
+    side=side_name(session.human_side),
     actor="human",
     action=msg.pit,
     captured=captured,
@@ -766,6 +775,7 @@ async def _handle_move(
   )
 
   await ws.send_json(_state_message(session).model_dump())
+  await _show_watchers(session)
 
   if await _maybe_finish(ws, session, telemetry):
     return
@@ -799,6 +809,7 @@ async def _handle_resign(
       final_stores=Stores(south=session.state.stores[0], north=session.state.stores[1]),
     ).model_dump()
   )
+  await _show_watchers_the_end(session, winner, "resign")
 
 
 async def _play_agent_turns(
@@ -834,14 +845,14 @@ async def _play_agent_turns(
     session.last_move_captured = captured
     session.moves.append({
       "ply": next_state.ply - 1,
-      "by": _side_name(mover_side),
+      "by": side_name(mover_side),
       "pit": action,
       "captured": captured,
     })
     telemetry.record_move(
       game_id=session.game_id,
       ply=next_state.ply - 1,
-      side=_side_name(mover_side),
+      side=side_name(mover_side),
       actor="agent",
       action=action,
       captured=captured,
@@ -859,6 +870,7 @@ async def _play_agent_turns(
       ).model_dump()
     )
     await ws.send_json(_state_message(session).model_dump())
+    await _show_watchers(session)
 
     if await _maybe_finish(ws, session, telemetry):
       return
@@ -870,7 +882,7 @@ async def _play_agent_turns(
 async def _maybe_finish(
   ws: WebSocket, session: GameSession, telemetry: Telemetry
 ) -> bool:
-  done, winner, reason = _determine_winner(session.state)
+  done, winner, reason = outcome(session.state)
   if not done:
     return False
   session.ended = True
@@ -892,6 +904,7 @@ async def _maybe_finish(
       history=history,
     ).model_dump()
   )
+  await _show_watchers_the_end(session, winner, reason)
   # Compute AZ hints asynchronously and send as a follow-up message
   asyncio.create_task(_send_analysis(ws, session, history))
   return True

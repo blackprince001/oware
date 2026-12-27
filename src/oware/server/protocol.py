@@ -1,9 +1,12 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
 Side = Literal["south", "north"]
-EndReason = Literal["majority", "must_feed", "no_progress", "resign", "disconnect"]
+EndReason = Literal[
+  "majority", "must_feed", "no_progress", "resign", "disconnect", "claimed"
+]
+RoomKind = Literal["friend", "human", "match"]
 
 
 class ClientNewGame(BaseModel):
@@ -115,3 +118,62 @@ class ErrorMessage(BaseModel):
 class PongMessage(BaseModel):
   type: Literal["pong"] = "pong"
   t: int
+
+
+# ── Rooms: playing a friend, and watching ──
+
+
+class RoomJoin(BaseModel):
+  """The first message. The key is a secret the browser made up, and it holds a seat."""
+
+  type: Literal["join"]
+  key: str = Field(min_length=16, max_length=64)
+  watch: bool = False
+
+
+class RoomMove(BaseModel):
+  type: Literal["move"]
+  pit: int = Field(ge=0, le=5)
+
+
+class RoomResign(BaseModel):
+  type: Literal["resign"]
+
+
+class RoomClaim(BaseModel):
+  type: Literal["claim"]
+
+
+class RoomRematch(BaseModel):
+  type: Literal["rematch"]
+
+
+class RoomPublic(BaseModel):
+  type: Literal["public"]
+  public: bool
+
+
+RoomMessage = Annotated[
+  RoomJoin | RoomMove | RoomResign | RoomClaim | RoomRematch | RoomPublic,
+  Field(discriminator="type"),
+]
+
+
+class RoomState(BaseModel):
+  type: Literal["room"] = "room"
+  code: str
+  kind: RoomKind
+  public: bool
+  agents: dict[Side, str | None]
+  you: Side | None  # None when watching.
+  state: GameState | None  # None until both seats are taken.
+  here: dict[Side, bool]
+  watchers: int
+  winner: Literal["south", "north", "draw"] | None
+  reason: EndReason | None
+  claim_ms: int | None  # Until you may claim the win, if the other player has stopped.
+  rematch: list[Side]
+
+
+class RoomGone(BaseModel):
+  type: Literal["gone"] = "gone"

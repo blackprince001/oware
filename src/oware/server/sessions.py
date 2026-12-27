@@ -4,6 +4,7 @@ from typing import Any
 
 from oware.agents.base import Agent
 from oware.engine import State
+from oware.server.rooms import Room
 
 
 @dataclass
@@ -14,6 +15,7 @@ class GameSession:
   state: State
   seed: int | None
   client_id_hash: str | None
+  room: Room  # what watchers see
   north_agent: Agent | None = None  # set only for AI-vs-AI matches
   step_delay_ms: int = 0
   ended: bool = False
@@ -50,6 +52,7 @@ class SessionStore:
     state: State,
     seed: int | None,
     client_id_hash: str | None,
+    room: Room,
     north_agent: Agent | None = None,
     step_delay_ms: int = 0,
   ) -> GameSession:
@@ -65,6 +68,7 @@ class SessionStore:
       state=state,
       seed=seed,
       client_id_hash=client_id_hash,
+      room=room,
       north_agent=north_agent,
       step_delay_ms=step_delay_ms,
     )

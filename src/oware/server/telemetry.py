@@ -10,6 +10,9 @@ from typing import Any
 
 from oware.engine import State
 
+# Stored as both the agent and the opponent kind for a game between two people.
+FRIEND = "friend"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
     game_id            TEXT PRIMARY KEY,
@@ -79,6 +82,8 @@ class Telemetry:
     self._conn.execute("PRAGMA synchronous=NORMAL")
     self._conn.executescript(SCHEMA)
     self._ensure_column("moves", "az_hint", "INTEGER")
+    self._ensure_column("games", "opponent_id_hash", "TEXT")
+    self._ensure_column("games", "listed", "INTEGER")
     self._queue: asyncio.Queue[tuple[str, tuple] | None] = asyncio.Queue()
     self._worker: asyncio.Task | None = None
 
@@ -119,14 +124,16 @@ class Telemetry:
     seed: int | None,
     initial_state: State,
     opponent_agent_id: str | None = None,
+    opponent_id_hash: str | None = None,
   ) -> None:
     self._queue.put_nowait(
       (
         """
                 INSERT INTO games
                     (game_id, created_at, agent_id, opponent_kind, opponent_agent_id,
-                     human_plays, client_id_hash, seed, initial_state_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     human_plays, client_id_hash, opponent_id_hash, seed,
+                     initial_state_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
         (
           game_id,
@@ -136,6 +143,7 @@ class Telemetry:
           opponent_agent_id,
           human_plays,
           client_id_hash,
+          opponent_id_hash,
           seed,
           _state_to_json(initial_state),
         ),
@@ -188,6 +196,7 @@ class Telemetry:
     end_reason: str,
     final_stores: tuple[int, int],
     total_plies: int,
+    listed: bool = True,
   ) -> None:
     self._queue.put_nowait(
       (
@@ -198,7 +207,8 @@ class Telemetry:
                        end_reason = ?,
                        final_store_south = ?,
                        final_store_north = ?,
-                       total_plies = ?
+                       total_plies = ?,
+                       listed = ?
                  WHERE game_id = ?
                 """,
         (
@@ -208,6 +218,7 @@ class Telemetry:
           final_stores[0],
           final_stores[1],
           total_plies,
+          int(listed),
           game_id,
         ),
       )
