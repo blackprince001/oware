@@ -3,46 +3,49 @@ import { humanPit } from "../lib/pit";
 
 interface Props {
   move: AgentMoveMsg;
+  agentName: string;
 }
 
-export function AgentInsight({ move }: Props) {
+export function AgentInsight({ move, agentName }: Props) {
   const scores = move.extras?.scores as (number | null)[] | undefined;
+  const depth = move.extras?.depth_reached as number | undefined;
+  const nodes = move.extras?.nodes as number | undefined;
 
   return (
-    <div className="rounded-xl border border-line p-3 font-mono text-[11px] text-muted space-y-6 dark:border-dark-line dark:text-dark-muted">
-      <div className="uppercase tracking-wide">Last move · pit {humanPit(move.pit)}</div>
-      {scores && (
-        <div className="flex gap-1 items-end h-8">
-          {scores.map((s, i) => {
-            const active = s !== null && isFinite(s);
-            const chosen = i === move.pit;
-            const finite = scores.filter((v): v is number => v !== null && isFinite(v));
-            const min = finite.length ? Math.min(...finite) : 0;
-            const max = finite.length ? Math.max(...finite) : 1;
-            const range = max - min || 1;
-            const height = active ? Math.max(4, ((s! - min) / range) * 28) : 4;
-            return (
-              <div key={i} className="flex flex-col items-center gap-0.5 w-5">
-                <div
-                  style={{ height }}
-                  className={`w-full rounded-sm transition-all ${chosen
-                    ? "bg-ink dark:bg-dark-ink"
-                    : active
-                      ? "bg-muted/40 dark:bg-dark-muted/40"
-                      : "bg-line/40 dark:bg-dark-line/40"
-                    }`}
-                />
-                <span className={chosen ? "text-ink font-semibold dark:text-dark-ink" : ""}>{i + 1}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {move.extras?.depth_reached !== undefined && (
-        <div className="text-muted/70 dark:text-dark-muted">
-          depth {move.extras.depth_reached as number} · {(move.extras.nodes as number).toLocaleString()} nodes
-        </div>
-      )}
-    </div>
+    <section className="flex flex-wrap items-end justify-between gap-6 rounded-3xl bg-tile p-6">
+      <div>
+        <h2 className="text-lg font-semibold">
+          {agentName} played pit {humanPit(move.pit)}
+        </h2>
+        <p className="text-muted">
+          {depth !== undefined && nodes !== undefined
+            ? `Looked ${depth} moves ahead, ${nodes.toLocaleString()} positions`
+            : `Took ${move.thought_ms} ms`}
+        </p>
+      </div>
+      {scores && <PitScores scores={scores} chosen={move.pit} />}
+    </section>
+  );
+}
+
+function PitScores({ scores, chosen }: { scores: (number | null)[]; chosen: number }) {
+  const legal = scores.filter((s): s is number => s !== null && isFinite(s));
+  const low = Math.min(...legal);
+  const range = Math.max(...legal) - low || 1;
+  return (
+    <ol className="flex h-20 items-end gap-2" aria-label="How it rated each pit">
+      {scores.map((s, i) => {
+        const rated = s !== null && isFinite(s);
+        return (
+          <li key={i} className="flex h-full w-8 flex-col items-center justify-end gap-1">
+            <span
+              className={`w-full rounded-lg transition-[height] duration-300 ${i === chosen ? "bg-ink" : "bg-soft"}`}
+              style={{ height: rated ? `${20 + ((s - low) / range) * 50}%` : 4 }}
+            />
+            <span className={`text-sm tabular-nums ${i === chosen ? "font-semibold" : "text-muted"}`}>{i + 1}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

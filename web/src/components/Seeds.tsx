@@ -1,79 +1,63 @@
-interface Props {
-  count: number;
-  size?: "pit" | "store";
-  storeOffsetY?: number;
+type Point = [x: number, y: number];
+
+const SEED_R = 6.5;
+const MAX_IN_PIT = 22;
+
+/** Even rings, so every count reads as its own tidy shape. */
+function pitLayout(count: number): Point[] {
+  if (count === 1) return [[0, 0]];
+  if (count <= 6) return ring(count, count === 2 ? 11 : 11 + count * 1.7);
+  if (count <= 15) {
+    const inner = count <= 9 ? 1 : count <= 12 ? 3 : 4;
+    return [...ring(inner, inner === 1 ? 0 : 7 + inner * 1.8), ...ring(count - inner, 34)];
+  }
+  const inner = count - 19;
+  return inner > 0
+    ? [...ring(inner, inner === 1 ? 0 : 8), ...ring(7, 21), ...ring(12, 37)]
+    : [...ring(count - 11, 18), ...ring(11, 36)];
 }
 
-const PIT_LAYOUT: ReadonlyArray<readonly [number, number]> = [
-  [0, -18],
-  [-18, -6],
-  [18, -6],
-  [-12, 14],
-  [12, 14],
-  [0, 2],
-  [-22, 10],
-  [22, 10],
-  [-16, -16],
-  [16, -16],
-  [0, 22],
-  [0, -28],
-];
+function ring(count: number, radius: number): Point[] {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = (i / count) * 2 * Math.PI - Math.PI / (count % 2 ? 2 : count);
+    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+  });
+}
 
-const STORE_LAYOUT: ReadonlyArray<readonly [number, number]> = (() => {
-  const pts: Array<[number, number]> = [];
-  const rows = 3;
-  const cols = 10;
-  const dx = 11;
-  const dy = 10;
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const offsetX = row === 1 ? dx / 2 : 0;
-      pts.push([(col - (cols - 1) / 2) * dx + offsetX, (row - (rows - 1) / 2) * dy]);
+const HEAP_ROWS = [16, 14, 11, 7];
+const HEAP_STEP = 19;
+
+/** Captured seeds heap up from the flat side of the store. */
+function heapLayout(count: number): Point[] {
+  const points: Point[] = [];
+  HEAP_ROWS.forEach((size, row) => {
+    const inRow = Math.min(size, count - points.length);
+    for (let i = 0; i < inRow; i++) {
+      points.push([(i - (inRow - 1) / 2) * HEAP_STEP, -row * HEAP_STEP]);
     }
-  }
-  return pts;
-})();
+  });
+  return points;
+}
 
-const PIT_COUNT_THRESHOLD = 7;
+export function PitSeeds({ count }: { count: number }) {
+  return <Dots points={count > 0 ? pitLayout(Math.min(count, MAX_IN_PIT)) : []} />;
+}
 
-export function Seeds({ count, size = "pit", storeOffsetY = 0 }: Props) {
-  if (count <= 0) return null;
-  const yShift = size === "store" ? storeOffsetY : 0;
+export function StoreSeeds({ count }: { count: number }) {
+  return <Dots points={heapLayout(count)} />;
+}
 
-  const layout = size === "pit" ? PIT_LAYOUT : STORE_LAYOUT;
-  const dotR = size === "pit" ? 6 : 3.2;
-  const visible = Math.min(count, layout.length);
-  const showPitNumber = size === "pit" && count >= PIT_COUNT_THRESHOLD;
-
+export function Dots({ points }: { points: Point[] }) {
   return (
-    <g transform={`translate(0 ${yShift})`}>
-      {Array.from({ length: visible }, (_, i) => {
-        const [dx, dy] = layout[i];
-        return <circle key={i} cx={dx} cy={dy} r={dotR} fill="var(--seed-color)" />;
-      })}
-      {showPitNumber && (
-        <text
-          x={0}
-          y={44}
-          textAnchor="middle"
-          dominantBaseline="middle"
-          fill="var(--seed-color)"
-          className="font-mono font-bold text-[20px]"
-        >
-          {count}
-        </text>
-      )}
-      {size === "store" && count > layout.length && (
-        <text
-          x={layout[layout.length - 1][0] + 16}
-          y={4}
-          textAnchor="start"
-          fill="var(--seed-color)"
-          className="font-mono text-[10px]"
-        >
-          {`+${count - layout.length}`}
-        </text>
-      )}
-    </g>
+    <>
+      {points.map(([x, y], i) => (
+        <circle
+          key={i}
+          r={SEED_R}
+          className="seed"
+          style={{ transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` }}
+        />
+      ))}
+    </>
   );
 }

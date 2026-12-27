@@ -35,7 +35,8 @@ export interface GameView {
 
 const WS_URL = wsUrl("/play");
 
-export function useGame(): GameView {
+/** Connects once `ready`, so the socket carries the client cookie. */
+export function useGame(ready: boolean): GameView {
   const wsRef = useRef<WebSocket | null>(null);
   const [conn, setConn] = useState<ConnState>("connecting");
   const [state, setState] = useState<GameState | null>(null);
@@ -62,6 +63,7 @@ export function useGame(): GameView {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
     ws.onopen = () => setConn("open");
@@ -107,7 +109,7 @@ export function useGame(): GameView {
       }
     };
     return () => ws.close();
-  }, []);
+  }, [ready]);
 
   const send = useCallback((payload: object) => {
     const ws = wsRef.current;

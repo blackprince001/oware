@@ -4,20 +4,26 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Both themes live in index.css; these names switch with them.
       colors: {
-        canvas: "#f4f4f3",
-        ink: "#3a3a3a",
-        muted: "#9a9a9a",
-        line: "#c4c4c4",
-        // Dark mode palette — duller, lower contrast
-        "dark-bg":     "#18181b",   // near-black, not pure
-        "dark-ink":    "#c4c4c0",   // warm off-white, not bright
-        "dark-muted":  "#6b6b68",   // mid-grey, clearly secondary
-        "dark-line":   "#3a3a38",   // subtle border, barely visible
+        page: "var(--page)",
+        tile: "var(--tile)",
+        press: "var(--press)",
+        soft: "var(--soft)",
+        raised: "var(--raised)",
+        ink: "var(--ink)",
+        muted: "var(--muted)",
+        you: "var(--you)",
+        them: "var(--them)",
+        bad: "var(--bad)",
+      },
+      boxShadow: {
+        raised: "0 1px 2px rgb(40 30 15 / 0.08), 0 2px 8px rgb(40 30 15 / 0.06)",
+        pop: "0 4px 12px rgb(40 30 15 / 0.08), 0 16px 48px rgb(40 30 15 / 0.18)",
       },
       fontFamily: {
         sans: ["Dosis", "system-ui", "sans-serif"],
-        mono: ["DynaPuff", "system-ui", "sans-serif"],
+        display: ["DynaPuff", "system-ui", "sans-serif"],
       },
     },
   },

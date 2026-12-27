@@ -3,57 +3,140 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --page: #fbfaf8;
+    --tile: #f2f0ec;
+    --press: #e8e5df;
+    --soft: #cdc7bc;
+    --raised: #ffffff;
+    --ink: #2c2a27;
+    --muted: #69655e;
+    --you: #79622f;
+    --them: #546371;
+    --sand: #f5efe1;
+    --slate: #e9edf1;
+    --lit: #ffffff;
+    --seed: #4a4844;
+    --bad: #b3341f;
+    color-scheme: light;
+  }
+  .dark {
+    --page: #18181b;
+    --tile: #232326;
+    --press: #2d2d31;
+    --soft: #55555c;
+    --raised: #38383d;
+    --ink: #eceae5;
+    --muted: #a5a29b;
+    --you: #cbb27c;
+    --them: #9fb0c0;
+    --sand: #2b2822;
+    --slate: #22272d;
+    --lit: #3f3e3c;
+    --seed: #d6d4ce;
+    --bad: #ff8a75;
+    color-scheme: dark;
+  }
+
   html,
   body,
   #root {
     height: 100%;
   }
   body {
-    font-feature-settings: "ss01", "cv11";
+    @apply bg-page font-sans text-base font-medium text-ink;
     -webkit-font-smoothing: antialiased;
   }
-
-  /* Scrollbar — light mode */
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #c4c4c4; border-radius: 999px; }
-  ::-webkit-scrollbar-thumb:hover { background: #9a9a9a; }
-
-  /* Scrollbar — dark mode */
-  .dark ::-webkit-scrollbar-thumb { background: #3a3a38; }
-  .dark ::-webkit-scrollbar-thumb:hover { background: #6b6b68; }
-
-  /* Firefox */
-  * { scrollbar-width: thin; scrollbar-color: #c4c4c4 transparent; }
-  .dark * { scrollbar-color: #3a3a38 transparent; }
-
-  /* Board colour tokens — light mode */
-  :root {
-    --pit-player-fill:   transparent;
-    --pit-player-stroke: #a89368;
-    --pit-agent-fill:    transparent;
-    --pit-agent-stroke:  #7b8794;
-    --pit-hover-fill:    #ececea;
-    --pit-highlight-fill:#ececea;
-    --seed-color:        #5b5b5b;
-    --store-player-fill: #ece4d2;
-    --store-player-stroke: #a89368;
-    --store-agent-fill:  #dde2e8;
-    --store-agent-stroke:#7b8794;
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--press) transparent;
+  }
+}
 
-  /* Board colour tokens — dark mode */
-  .dark {
-    --pit-player-fill:   transparent;
-    --pit-player-stroke: #7a6a50;
-    --pit-agent-fill:    transparent;
-    --pit-agent-stroke:  #556070;
-    --pit-hover-fill:    #2a2a28;
-    --pit-highlight-fill:#2a2a28;
-    --seed-color:        #c4c4c0;
-    --store-player-fill: #2a2520;
-    --store-player-stroke:#7a6a50;
-    --store-agent-fill:  #1e2530;
-    --store-agent-stroke:#556070;
+@layer components {
+  .board .north {
+    --ring: #7b8794;
+    --fill: var(--slate);
+  }
+  .board .south {
+    --ring: #a89368;
+    --fill: var(--sand);
+  }
+  .board .store,
+  .board .hollow {
+    fill: var(--fill);
+    stroke: var(--ring);
+    stroke-width: 1.5;
+  }
+  .board .hollow {
+    transition: fill 160ms ease-out, stroke-width 160ms ease-out;
+  }
+  .board .seed {
+    fill: var(--seed);
+    transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: seed-in 160ms ease-out;
+  }
+  .board .count {
+    fill: var(--muted);
+    font-size: 21px;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+  .board .active .hollow {
+    fill: var(--lit);
+  }
+  .board .legal .hollow {
+    stroke-width: 3.5;
+  }
+  .board .hint .hollow {
+    stroke: var(--ink);
+    stroke-width: 3;
+    stroke-dasharray: 8 7;
+  }
+  .board .illegal .hollow {
+    stroke: var(--bad);
+    stroke-width: 3;
+    stroke-dasharray: 8 7;
+  }
+  .board .playable {
+    cursor: pointer;
+  }
+  .board .playable:focus-visible {
+    outline: none;
+  }
+  .board .playable:focus-visible .hollow {
+    stroke: var(--ink);
+    stroke-width: 5;
+  }
+  .board .playable:active .hollow {
+    fill: var(--lit);
+  }
+  @media (hover: hover) {
+    .board .playable:hover .hollow {
+      fill: var(--lit);
+    }
+  }
+  .board .hand {
+    pointer-events: none;
+    transition: transform 150ms cubic-bezier(0.3, 0.6, 0.3, 1);
+  }
+}
+
+@keyframes seed-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }

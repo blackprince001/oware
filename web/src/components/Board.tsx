@@ -5,7 +5,7 @@ import type { GameState } from "../lib/protocol";
 
 interface Props {
   state: GameState;
-  onPlay: (pit: number) => void;
+  onPlay?: (pit: number) => void;
   disabled: boolean;
   pace?: Pace;
   source?: { stateSeq: number; drainStates: () => GameState[] };

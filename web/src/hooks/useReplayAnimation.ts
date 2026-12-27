@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Frame } from "../lib/games";
+import { OPENING_FRAME, type Frame } from "../lib/games";
 import { thock, tick } from "../lib/audio";
 
 const HOP_MS = 110;
@@ -39,14 +39,7 @@ export function useReplayAnimation(
   ply: number,
   speedMs: number,
 ): AnimatedReplay {
-  const fallback: Frame = {
-    pits: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
-    stores: { south: 0, north: 0 },
-    to_move: "south",
-    ply: 0,
-    last_move: null,
-  };
-  const initial = frames[ply] ?? fallback;
+  const initial = frames[ply] ?? OPENING_FRAME;
   const [displayed, setDisplayed] = useState<Frame>(initial);
   const [flyingPit, setFlyingPit] = useState<number | null>(null);
   const [flyingTo, setFlyingTo] = useState<
@@ -67,7 +60,7 @@ export function useReplayAnimation(
     const nextFrame = frames[next];
 
     if (!nextFrame) {
-      setDisplayed(fallback);
+      setDisplayed(OPENING_FRAME);
       return;
     }
 

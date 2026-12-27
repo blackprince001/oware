@@ -1,262 +1,107 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import { Board } from "../components/Board";
-import { Footer } from "../components/Footer";
-import { Sidebar } from "../components/Sidebar";
-import { MuteToggle } from "../components/MuteToggle";
 import { AgentInsight } from "../components/AgentInsight";
-import { AnalysisPane } from "../components/AnalysisPane";
-import { PageHeader } from "../components/PageHeader";
+import { AgentSelect } from "../components/AgentSelect";
+import { Board } from "../components/Board";
+import { BoardView } from "../components/BoardView";
+import { Button } from "../components/Button";
+import { MoveHistory } from "../components/MoveHistory";
+import { Shell } from "../components/Shell";
+import { Table } from "../components/Table";
 import { Tutorial } from "../components/Tutorial";
-import { hasSeenTutorial, markTutorialSeen } from "../lib/tutorial";
+import { useAgents } from "../hooks/useAgents";
 import { useGame } from "../hooks/useGame";
-import { useTheme } from "../hooks/useTheme";
 import { useHashRoute } from "../hooks/useHashRoute";
-import { primeAudio } from "../lib/audio";
+import { OPENING_FRAME } from "../lib/games";
+import { hasSeenTutorial, markTutorialSeen } from "../lib/tutorial";
+
+const DEFAULT_AGENT = "minimax_d4";
 
 export function PlayPage() {
-  const game = useGame();
-  const { dark, toggle: toggleTheme } = useTheme();
+  const loaded = useAgents();
+  const agents = loaded ?? [];
+  const game = useGame(loaded !== null);
   const [, navigate] = useHashRoute();
-
-  useEffect(() => {
-    const handler = () => primeAudio();
-    window.addEventListener("pointerdown", handler, { once: true });
-    return () => window.removeEventListener("pointerdown", handler);
-  }, []);
-
-  const onStart = (agentId: string) => game.newGame(agentId, "south");
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picked, setPicked] = useState(DEFAULT_AGENT);
   const [showTutorial, setShowTutorial] = useState(() => !hasSeenTutorial());
 
-  // Once the user finishes a game, the tutorial has served its purpose — never show it again.
+  const opponent = agents.find((a) => a.id === picked) ?? agents[0];
+
+  // Once the user finishes a game, the tutorial has served its purpose.
   useEffect(() => {
     if (game.result) markTutorialSeen();
   }, [game.result]);
 
-  const dismissTutorial = () => {
+  const closeTutorial = () => {
     markTutorialSeen();
     setShowTutorial(false);
   };
 
-  const [infoOpen, setInfoOpen] = useState(false);
+  const { state, result } = game;
+  const playing = state !== null && result === null;
+  const myTurn = playing && state.to_move === "south" && !game.thinking;
+  const opponentName = (state && game.agent?.name) ?? opponent?.name ?? "Opponent";
+  const history = result?.history ?? [];
 
-  const myTurn =
-    game.state !== null &&
-    game.state.to_move === "south" &&
-    game.result === null &&
-    !game.thinking;
-
-  const south = game.state?.stores.south ?? 0;
-  const north = game.state?.stores.north ?? 0;
-
-  const statusLabel = game.result
-    ? resultLabel(game.result.winner)
-    : game.thinking
-      ? "thinking…"
-      : myTurn
-        ? "your move"
-        : game.state
-          ? "—"
-          : "idle";
+  const status = () => {
+    if (game.conn === "closed") return <span className="text-bad">Lost the game server. Reload to try again.</span>;
+    if (game.error) return <span className="text-bad">{game.error}</span>;
+    if (result) return { south: "You win", north: `${opponentName} wins`, draw: "It's a draw" }[result.winner];
+    if (!state) return "Pick an opponent to begin";
+    return myTurn ? "Your move" : `${opponentName} is thinking…`;
+  };
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-ink dark:bg-dark-bg dark:text-dark-ink">
-      {showTutorial && <Tutorial onClose={dismissTutorial} />}
-      <PageHeader
-        left={<span className="font-mono text-[10px] uppercase tracking-widest text-muted">play</span>}
-        right={
-          <>
-            <button onClick={() => navigate("/match")} className="border border-line px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink dark:border-dark-line dark:hover:border-dark-muted dark:hover:text-dark-ink">ai vs ai</button>
-            <button onClick={() => navigate("/stats?scope=all")} className="border border-line px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink dark:border-dark-line dark:hover:border-dark-muted dark:hover:text-dark-ink">stats</button>
-            <button onClick={() => navigate("/games")} className="border border-line px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink dark:border-dark-line dark:hover:border-dark-muted dark:hover:text-dark-ink">history →</button>
-          </>
-        }
+    <Shell page="play">
+      <Tutorial open={showTutorial} onClose={closeTutorial} />
+
+      <Table
+        north={opponentName}
+        south="You"
+        stores={state?.stores ?? OPENING_FRAME.stores}
+        toMove={playing ? state.to_move : null}
+        status={status()}
       >
-        <span className="flex items-center gap-3 text-4xl">
-          <img src="/logo.png" alt="Oware" className="h-14 w-14 rounded-2xl object-cover shadow-md" />
-          Oware
-        </span>
-      </PageHeader>
+        {state ? (
+          <Board
+            state={state}
+            onPlay={game.sendMove}
+            disabled={!myTurn}
+            source={{ stateSeq: game.stateSeq, drainStates: game.drainStates }}
+          />
+        ) : (
+          <BoardView frame={OPENING_FRAME} />
+        )}
+      </Table>
 
-      <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[20rem_1fr_20rem]">
-        <aside className="flex shrink-0 flex-col gap-3 p-4 font-mono text-[11px] leading-tight lg:p-6">
-          {/* Mobile-only compact summary: connection + status, tap to expand */}
-          <button
-            type="button"
-            onClick={() => setInfoOpen((o) => !o)}
-            aria-expanded={infoOpen}
-            aria-label={infoOpen ? "Collapse game info" : "Expand game info"}
-            className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2 text-left transition-colors hover:border-ink dark:border-dark-line dark:hover:border-dark-muted lg:hidden"
-          >
-            <span className="flex items-center gap-3">
-              <span className="flex items-center gap-1.5">
-                <span
-                  className={`inline-block h-1.5 w-1.5 rounded-full ${
-                    game.conn === "open"
-                      ? "bg-green-500"
-                      : "bg-red-500"
-                  }`}
-                />
-                <span className="text-muted dark:text-dark-muted">
-                  {game.conn === "open" ? "connected" : "offline"}
-                </span>
-              </span>
-              <span className="text-line dark:text-dark-line">·</span>
-              <span>{statusLabel}</span>
-            </span>
-            <span className="text-muted dark:text-dark-muted">{infoOpen ? "▲" : "▼"}</span>
-          </button>
+      <section className="flex flex-wrap items-end gap-3 rounded-3xl bg-tile p-4 sm:p-5">
+        <AgentSelect
+          label="Opponent"
+          agents={agents}
+          value={opponent?.id ?? ""}
+          onChange={setPicked}
+          className="w-full sm:w-72"
+        />
+        <Button
+          look="primary"
+          disabled={!opponent || game.conn !== "open"}
+          onClick={() => opponent && game.newGame(opponent.id, "south")}
+          className="flex-1 sm:flex-none"
+        >
+          {state ? "New game" : "Start game"}
+        </Button>
+        {playing && <Button onClick={game.resign}>Resign</Button>}
+        {state && result && (
+          <Button onClick={() => navigate(`/games/${state.game_id}?scope=all`)}>Watch replay</Button>
+        )}
+        <Button look="quiet" onClick={() => setShowTutorial(true)} className="sm:ml-auto">
+          How to play
+        </Button>
+      </section>
 
-          {/* Detail cards: always visible on lg+, toggleable on mobile */}
-          <div className={`${infoOpen ? "flex" : "hidden"} flex-col gap-3 lg:flex`}>
-            <div className="rounded-xl border border-line p-3 dark:border-dark-line">
-              <div className="text-muted dark:text-dark-muted"># Oware</div>
-              <div>{game.conn === "open" ? "connected" : "disconnected"}</div>
-            </div>
-
-            <button
-              onClick={() => setShowTutorial(true)}
-              className="rounded-xl border border-line px-3 py-2 text-left text-[11px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink"
-            >
-              how to play →
-            </button>
-
-            {game.lastAgentMove && <AgentInsight move={game.lastAgentMove} />}
-
-            {game.state && (
-              <>
-                <div className="rounded-xl border border-line p-3 space-y-1 dark:border-dark-line">
-                  <div className="text-muted dark:text-dark-muted">Score</div>
-                  <div>{game.agent?.name ?? "Agent"} : {north}</div>
-                  <div>Player : {south}</div>
-                </div>
-                <div className="rounded-xl border border-line p-3 dark:border-dark-line">
-                  <div className="text-muted dark:text-dark-muted">Status</div>
-                  <div>{statusLabel}</div>
-                </div>
-              </>
-            )}
-
-            {game.error && <div className="text-red-500">err: {game.error}</div>}
-          </div>
-        </aside>
-
-        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-0 lg:p-8">
-          {game.state ? (
-            <>
-              <div className="w-full max-w-[960px]">
-                <Board
-                  state={game.state}
-                  onPlay={(pit) => game.sendMove(pit)}
-                  disabled={!myTurn}
-                  source={{ stateSeq: game.stateSeq, drainStates: game.drainStates }}
-                />
-              </div>
-
-              {game.result && (
-                <div className="flex items-center gap-4 font-mono text-sm">
-                  <span>{resultLabel(game.result.winner)}</span>
-                  <span className="text-muted dark:text-dark-muted">
-                    you {game.result.final_stores.south} · {game.agent?.name ?? "agent"} {game.result.final_stores.north}
-                  </span>
-                  <button
-                    onClick={() => navigate(`/games/${game.state!.game_id}?scope=mine`)}
-                    className="border border-line px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-muted hover:border-ink hover:text-ink dark:border-dark-line"
-                  >
-                    replay →
-                  </button>
-                </div>
-              )}
-
-              {!game.result && (
-                <button
-                  onClick={game.resign}
-                  className="rounded-xl border border-line px-4 py-2 font-mono text-xs uppercase tracking-wide text-muted transition-colors hover:border-ink hover:text-ink active:scale-95 dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink"
-                >
-                  Resign
-                </button>
-              )}
-            </>
-          ) : (
-            <div className="flex w-full max-w-lg flex-col gap-5 px-4 py-6 font-mono">
-              <p className="text-center text-sm text-muted dark:text-dark-muted">
-                Pick an opponent below to begin.
-              </p>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <TipCard title="How to play">
-                  You are <span className="text-[var(--store-player-stroke)]">south</span>. Click any of your six pits to sow seeds counter-clockwise. Capture by landing on a pit that brings the opponent's count to 2 or 3.
-                </TipCard>
-                <TipCard title="Opponents">
-                  <span className="font-medium">Random</span> — plays randomly.<br />
-                  <span className="font-medium">Minimax</span> — d2 easy · d4 medium · d6 hard.<br />
-                  <span className="font-medium">DQN / PPO / AZ</span> — trained agents, strongest last.
-                </TipCard>
-                <TipCard title="AI vs AI">
-                  Watch any two agents play each other. Hit <button onClick={() => navigate("/match")} className="underline underline-offset-2 hover:text-ink dark:hover:text-dark-ink">ai vs ai</button> in the header, pick both sides and a speed, then start.
-                </TipCard>
-                <TipCard title="Stats & history">
-                  Every game is recorded. <button onClick={() => navigate("/games")} className="underline underline-offset-2 hover:text-ink dark:hover:text-dark-ink">History</button> shows all your replays. <button onClick={() => navigate("/stats?scope=all")} className="underline underline-offset-2 hover:text-ink dark:hover:text-dark-ink">Stats</button> breaks down your winrate per opponent. <button onClick={() => navigate("/leaderboard")} className="underline underline-offset-2 hover:text-ink dark:hover:text-dark-ink">Leaderboard</button> ranks agents head-to-head.
-                </TipCard>
-              </div>
-            </div>
-          )}
-
-          {game.result && (game.result.history?.length ?? 0) > 0 && (
-            <AnalysisPane history={game.result.history} humanSide="south" />
-          )}
-          {game.analysing && (
-            <div className="font-mono text-[11px] text-muted dark:text-dark-muted animate-pulse">
-              analysing with alphazero…
-            </div>
-          )}
-
-          <div className="flex flex-col items-center gap-3 font-mono text-[10px] uppercase tracking-wider text-muted dark:text-dark-muted">
-            <div className="flex items-center gap-3">
-              <MuteToggle />
-              <button
-                onClick={toggleTheme}
-                className="rounded-lg border border-line px-3 py-1.5 transition-colors hover:border-ink hover:text-ink dark:border-dark-line dark:hover:border-dark-muted dark:hover:text-dark-ink"
-                aria-label="Toggle theme"
-              >
-                {dark ? "light" : "dark"}
-              </button>
-            </div>
-            <Footer />
-          </div>
-        </main>
-
-        <aside className="shrink-0 p-4 lg:p-6">
-          {/* Mobile toggle */}
-          <button
-            onClick={() => setPickerOpen((o) => !o)}
-            className="mb-3 flex w-full items-center justify-between rounded-xl border border-line px-4 py-2.5 font-mono text-[11px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink lg:hidden dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink"
-          >
-            <span>choose opponent</span>
-            <span>{pickerOpen ? "▲" : "▼"}</span>
-          </button>
-          <div className={`${pickerOpen ? "block" : "hidden"} lg:block`}>
-            <Sidebar onStart={(id) => { onStart(id); setPickerOpen(false); }} />
-          </div>
-        </aside>
-      </div>
-    </div>
-  );
-}
-
-function resultLabel(winner: "south" | "north" | "draw"): string {
-  if (winner === "draw") return "draw";
-  return winner === "south" ? "you win" : "you lose";
-}
-
-function TipCard({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-2xl border border-line bg-white/40 p-4 dark:border-dark-line dark:bg-white/0">
-      <div className="mb-1.5">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink dark:text-dark-ink">{title}</span>
-      </div>
-      <p className="text-[11px] leading-relaxed text-muted dark:text-dark-muted">{children}</p>
-    </div>
+      {game.lastAgentMove && !result && <AgentInsight move={game.lastAgentMove} agentName={opponentName} />}
+      {history.length > 0 && (
+        <MoveHistory history={history} agentName={opponentName} analysing={game.analysing} />
+      )}
+    </Shell>
   );
 }

@@ -1,23 +1,21 @@
+import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { BoardView, type BoardFrame, type PitMark } from "./BoardView";
+import { Button, IconButton } from "./Button";
 
 interface Props {
+  open: boolean;
   onClose: () => void;
 }
 
-// --- Board layout constants (mini board) ---
-const TOP_ROW_ABS = [11, 10, 9, 8, 7, 6];
-const BOTTOM_ROW_ABS = [0, 1, 2, 3, 4, 5];
-
-// --- Frame model ---
-interface Frame {
-  pits: number[]; // length 12
-  stores: { south: number; north: number };
-  emphasize?: number[]; // pit indices currently in action
-  illegal?: number[]; // pit indices to mark illegal (red dashed)
-  legal?: number[]; // pit indices to mark legal (green dashed)
-  forfeit?: number[]; // pit indices a capture is being forfeited from
+interface Frame extends BoardFrame {
+  marks?: Partial<Record<number, PitMark>>;
   hold: number;
+}
+
+function mark(pits: number[], as: PitMark): Frame["marks"] {
+  return Object.fromEntries(pits.map((p) => [p, as]));
 }
 
 // Sowing path = list of pit indices to drop into, in order.
@@ -32,32 +30,32 @@ function buildDemo(
   const zeroStore = { south: 0, north: 0 };
 
   // 1. Show source
-  frames.push({ pits: [...start], stores: { ...zeroStore }, emphasize: [from], hold: 700 });
+  frames.push({ pits: [...start], stores: { ...zeroStore }, marks: { [from]: "active" }, hold: 700 });
 
   // 2. Pluck
   const plucked = [...start];
   plucked[from] = 0;
-  frames.push({ pits: plucked, stores: { ...zeroStore }, emphasize: [from], hold: 350 });
+  frames.push({ pits: plucked, stores: { ...zeroStore }, marks: { [from]: "active" }, hold: 350 });
 
   // 3. Sow each
   let cur = plucked;
   for (const t of sowPath) {
     cur = [...cur];
     cur[t] += 1;
-    frames.push({ pits: cur, stores: { ...zeroStore }, emphasize: [t], hold: 380 });
+    frames.push({ pits: cur, stores: { ...zeroStore }, marks: { [t]: "active" }, hold: 380 });
   }
 
   // 4. Capture (or forfeit)
   let south = 0;
   if (forfeit && captureChain.length > 0) {
-    frames.push({ pits: cur, stores: { south, north: 0 }, forfeit: captureChain, hold: 1600 });
+    frames.push({ pits: cur, stores: { south, north: 0 }, marks: mark(captureChain, "illegal"), hold: 1600 });
   } else {
     for (const p of captureChain) {
       const next = [...cur];
       south += next[p];
       next[p] = 0;
       cur = next;
-      frames.push({ pits: cur, stores: { south, north: 0 }, emphasize: [p], hold: 480 });
+      frames.push({ pits: cur, stores: { south, north: 0 }, marks: { [p]: "active" }, hold: 480 });
     }
   }
 
@@ -81,15 +79,15 @@ const STEPS: Step[] = [
     title: "The board",
     body: (
       <>
-        Your six pits are the <b>bottom row</b>. The opponent's pits are on top. Your store sits on
-        the right. Each pit starts with <b>4 seeds</b>.
+        Your six pits are the <b>bottom row</b>. The opponent's pits are on top. Your store is
+        the half-moon below them. Each pit starts with <b>4 seeds</b>.
       </>
     ),
     frames: [
       {
         pits: [...INITIAL_POSITION],
         stores: { south: 0, north: 0 },
-        legal: [0, 1, 2, 3, 4, 5],
+        marks: mark([0, 1, 2, 3, 4, 5], "legal"),
         hold: 4000,
       },
     ],
@@ -178,8 +176,7 @@ const STEPS: Step[] = [
       {
         pits: [1, 0, 0, 2, 0, 3, 0, 0, 0, 0, 0, 0],
         stores: { south: 0, north: 0 },
-        illegal: [0, 3],
-        legal: [5],
+        marks: { 0: "illegal", 3: "illegal", 5: "legal" },
         hold: 4500,
       },
     ],
@@ -191,7 +188,8 @@ const STEPS: Step[] = [
     body: (
       <>
         First player to capture <b>25 seeds</b> wins. <b>24–24</b> is a draw. If 100 plies pass
-        without a capture, the game ends and each player keeps the seeds on their own side.
+        without a capture, the game ends and each player keeps the seeds on their own side. These are the
+        Abapa rules, used in tournaments across West Africa and the Caribbean.
       </>
     ),
     frames: [
@@ -226,227 +224,70 @@ function useFrameLoop(frames: Frame[]) {
   return frames[idx] ?? frames[0];
 }
 
-function MiniBoard({ frames }: { frames: Frame[] }) {
+function Demo({ frames }: { frames: Frame[] }) {
   const frame = useFrameLoop(frames);
-
-  const PIT_R = 18;
-  const GAP = 14;
-  const ROW_W = 6 * (2 * PIT_R) + 5 * GAP;
-  const STORE_W = 34;
-  const STORE_GAP = 18; // horizontal gap between store and the nearest pit
-  const SIDE = STORE_W + STORE_GAP;
-  const STORE_H = 2 * PIT_R + 50;
-  const W = ROW_W + 2 * SIDE;
-  const H = 2 * (2 * PIT_R) + 44;
-
-  const xFor = (col: number) => SIDE + col * (2 * PIT_R + GAP) + PIT_R;
-  const topY = PIT_R + 6;
-  const botY = topY + 2 * PIT_R + 28;
-
-  const emphasize = new Set(frame.emphasize ?? []);
-  const illegal = new Set(frame.illegal ?? []);
-  const legal = new Set(frame.legal ?? []);
-  const forfeit = new Set(frame.forfeit ?? []);
-
-  function pitFill(abs: number) {
-    if (emphasize.has(abs)) return "var(--pit-highlight-fill)";
-    return "var(--pit-player-fill)";
-  }
-  function pitStroke(abs: number) {
-    if (illegal.has(abs)) return "#dc2626";
-    if (legal.has(abs)) return "#16a34a";
-    if (forfeit.has(abs)) return "#dc2626";
-    return BOTTOM_ROW_ABS.includes(abs)
-      ? "var(--pit-player-stroke)"
-      : "var(--pit-agent-stroke)";
-  }
-  function pitDash(abs: number): string | undefined {
-    if (illegal.has(abs) || legal.has(abs) || forfeit.has(abs)) return "4 3";
-    return undefined;
-  }
-  function pitStrokeWidth(abs: number) {
-    if (illegal.has(abs) || legal.has(abs) || forfeit.has(abs)) return 2.25;
-    return 1.25;
-  }
-
-  function renderPit(abs: number, cx: number, cy: number) {
-    const struck = forfeit.has(abs);
-    return (
-      <g key={abs} transform={`translate(${cx} ${cy})`}>
-        <circle
-          r={PIT_R}
-          fill={pitFill(abs)}
-          stroke={pitStroke(abs)}
-          strokeWidth={pitStrokeWidth(abs)}
-          strokeDasharray={pitDash(abs)}
-        />
-        <text
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={12}
-          fontFamily="DynaPuff, ui-monospace, monospace"
-          fill="var(--seed-color)"
-          opacity={struck ? 0.45 : 1}
-          textDecoration={struck ? "line-through" : undefined}
-        >
-          {frame.pits[abs] || ""}
-        </text>
-      </g>
-    );
-  }
-
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full">
-      {/* North store (left) */}
-      <g transform={`translate(0 ${(topY + botY) / 2 - STORE_H / 2})`}>
-        <rect
-          width={STORE_W}
-          height={STORE_H}
-          rx={10}
-          fill="var(--store-agent-fill)"
-          stroke="var(--store-agent-stroke)"
-          strokeWidth={1.25}
-        />
-        <text
-          x={STORE_W / 2}
-          y={STORE_H / 2}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={13}
-          fontWeight={600}
-          fontFamily="DynaPuff, ui-monospace, monospace"
-          fill="var(--seed-color)"
-        >
-          {frame.stores.north}
-        </text>
-      </g>
-
-      {/* North row */}
-      {TOP_ROW_ABS.map((abs, col) => renderPit(abs, xFor(col), topY))}
-      {/* South row */}
-      {BOTTOM_ROW_ABS.map((abs, col) => renderPit(abs, xFor(col), botY))}
-
-      {/* South store (right) */}
-      <g
-        transform={`translate(${SIDE + ROW_W + STORE_GAP} ${(topY + botY) / 2 - STORE_H / 2})`}
-      >
-        <rect
-          width={STORE_W}
-          height={STORE_H}
-          rx={10}
-          fill="var(--store-player-fill)"
-          stroke="var(--store-player-stroke)"
-          strokeWidth={1.25}
-        />
-        <text
-          x={STORE_W / 2}
-          y={STORE_H / 2}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={13}
-          fontWeight={600}
-          fontFamily="DynaPuff, ui-monospace, monospace"
-          fill="var(--seed-color)"
-        >
-          {frame.stores.south}
-        </text>
-      </g>
-    </svg>
+    <div className="mx-auto w-full max-w-md">
+      <BoardView frame={frame} marks={frame.marks} />
+    </div>
   );
 }
 
-export function Tutorial({ onClose }: Props) {
+export function Tutorial({ open, onClose }: Props) {
   const [stepIdx, setStepIdx] = useState(0);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") setStepIdx((i) => Math.min(STEPS.length - 1, i + 1));
-      if (e.key === "ArrowLeft") setStepIdx((i) => Math.max(0, i - 1));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const step = STEPS[stepIdx];
   const isLast = stepIdx === STEPS.length - 1;
 
+  const back = () => setStepIdx((i) => Math.max(0, i - 1));
+  const next = () => setStepIdx((i) => Math.min(STEPS.length - 1, i + 1));
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowRight") next();
+    if (e.key === "ArrowLeft") back();
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="How to play Oware"
-    >
-      <div
-        className="w-full max-w-2xl rounded-2xl border border-line bg-white p-6 shadow-2xl dark:border-dark-line dark:bg-dark-bg"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-baseline justify-between gap-4">
-          <div className="min-w-0">
-            <div className="font-mono text-[10px] uppercase tracking-widest text-muted dark:text-dark-muted">
-              how to play · {String(stepIdx + 1).padStart(2, "0")} / {String(STEPS.length).padStart(2, "0")}
+    <Dialog.Root open={open} onOpenChange={(nowOpen) => !nowOpen && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50 transition-opacity duration-200 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+        <Dialog.Popup
+          onKeyDown={onKeyDown}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col gap-5 overflow-y-auto rounded-[2rem] bg-page p-5 shadow-pop outline-none transition-[transform,opacity] duration-200 ease-out data-[ending-style]:scale-[0.97] data-[starting-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 sm:p-8"
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-muted">
+                How to play, {stepIdx + 1} of {STEPS.length}
+              </p>
+              <Dialog.Title className="font-display text-2xl font-medium">{step.title}</Dialog.Title>
             </div>
-            <h2 className="font-mono text-lg text-ink dark:text-dark-ink">{step.title}</h2>
+            <Dialog.Close render={<IconButton icon="close" label="Close" />} />
           </div>
-          <button
-            onClick={onClose}
-            className="shrink-0 rounded-lg border border-line px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink"
-          >
-            skip
-          </button>
-        </div>
 
-        <div className="mb-4 rounded-xl border border-line p-4 dark:border-dark-line">
-          <MiniBoard frames={step.frames} />
-        </div>
+          <Demo frames={step.frames} />
 
-        <p className="mb-5 min-h-[3.5rem] text-[13px] leading-relaxed text-ink dark:text-dark-ink">
-          {step.body}
-        </p>
+          <Dialog.Description className="min-h-[6.5rem] text-lg leading-relaxed sm:min-h-[5.5rem]">
+            {step.body}
+          </Dialog.Description>
 
-        {/* Progress dots */}
-        <div className="mb-4 flex items-center justify-center gap-1.5">
-          {STEPS.map((_, i) => (
-            <button
-              key={i}
-              onClick={() => setStepIdx(i)}
-              aria-label={`Go to step ${i + 1}`}
-              className={`h-1.5 rounded-full transition-all ${
-                i === stepIdx
-                  ? "w-6 bg-ink dark:bg-dark-ink"
-                  : "w-1.5 bg-line hover:bg-muted dark:bg-dark-line dark:hover:bg-dark-muted"
-              }`}
-            />
-          ))}
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <button
-            onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-            disabled={stepIdx === 0}
-            className="rounded-lg border border-line px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-muted transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-line disabled:hover:text-muted dark:border-dark-line dark:text-dark-muted dark:hover:border-dark-muted dark:hover:text-dark-ink"
-          >
-            ← back
-          </button>
-          {isLast ? (
-            <button
-              onClick={onClose}
-              className="rounded-lg border border-ink bg-ink px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-white transition-opacity hover:opacity-90 dark:border-dark-ink dark:bg-dark-ink dark:text-dark-bg"
-            >
-              got it — let's play
-            </button>
-          ) : (
-            <button
-              onClick={() => setStepIdx((i) => Math.min(STEPS.length - 1, i + 1))}
-              className="rounded-lg border border-ink bg-ink px-4 py-2 font-mono text-[11px] uppercase tracking-wider text-white transition-opacity hover:opacity-90 dark:border-dark-ink dark:bg-dark-ink dark:text-dark-bg"
-            >
-              next →
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+          <div className="flex items-center justify-between gap-3">
+            <Button look="quiet" onClick={back} disabled={stepIdx === 0}>
+              Back
+            </Button>
+            <div aria-hidden="true" className="flex gap-1.5">
+              {STEPS.map((s, i) => (
+                <span
+                  key={s.title}
+                  className={`h-2 rounded-full transition-[width] duration-200 ${i === stepIdx ? "w-6 bg-ink" : "w-2 bg-soft"}`}
+                />
+              ))}
+            </div>
+            <Button look="primary" onClick={isLast ? onClose : next}>
+              {isLast ? "Play" : "Next"}
+            </Button>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -51,6 +51,14 @@ export interface Frame {
   last_move: { by: "south" | "north"; pit: number; captured: number } | null;
 }
 
+export const OPENING_FRAME: Frame = {
+  pits: Array(12).fill(4),
+  stores: { south: 0, north: 0 },
+  to_move: "south",
+  ply: 0,
+  last_move: null,
+};
+
 export function buildFrames(game: GameDetail): Frame[] {
   const frames: Frame[] = [];
   frames.push({
